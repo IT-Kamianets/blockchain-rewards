@@ -65,7 +65,7 @@ err := rewardsKeeper.SetWeights(ctx, programID, []rewardstypes.Weight{
 
 ```
 demod tx rewards create-program "weekly activity" 1000000udemo 10000udemo 2027-01-01T00:00:00Z 2027-12-31T00:00:00Z 604800s --from alice
-demod tx rewards report-weights 1 '[{"address":"demo1...","weight":"3"}]' --from alice
+demod tx rewards report-weights 1 '{"address":"demo1...","weight":"3"}' '{"address":"demo1...","weight":"1"}' --from alice
 demod tx rewards fund-program 1 500000udemo --from alice
 demod tx rewards cancel-program 1 --from alice
 demod query rewards program 1

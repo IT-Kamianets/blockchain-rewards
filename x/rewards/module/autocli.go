@@ -40,10 +40,10 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 				{
 					RpcMethod:      "ReportWeights",
-					Use:            "report-weights [program-id] [weights-json]",
-					Short:          "Replace the weights of a program",
-					Example:        `report-weights 1 '[{"address":"demo1...","weight":"3"},{"address":"demo1...","weight":"1"}]' --from reporter`,
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "program_id"}, {ProtoField: "weights", Varargs: false}},
+					Use:            "report-weights [program-id] [weight-json]...",
+					Short:          "Replace the weights of a program; one JSON object per recipient",
+					Example:        `report-weights 1 '{"address":"demo1...","weight":"3"}' '{"address":"demo1...","weight":"1"}' --from reporter`,
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "program_id"}, {ProtoField: "weights", Varargs: true}},
 				},
 				{
 					RpcMethod:      "CancelProgram",
