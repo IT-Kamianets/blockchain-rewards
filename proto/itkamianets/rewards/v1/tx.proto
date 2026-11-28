@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package itkamianets.rewards.v1;
+
+import "amino/amino.proto";
+import "cosmos/base/v1beta1/coin.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "itkamianets/rewards/v1/rewards.proto";
+
+option go_package = "github.com/IT-Kamianets/blockchain-rewards/x/rewards/types";
+
+// Msg is the transaction service of the rewards module.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  // UpdateParams changes the parameters. Authority only.
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+  // CreateProgram creates a program and moves its budget to the module.
+  rpc CreateProgram(MsgCreateProgram) returns (MsgCreateProgramResponse);
+  // FundProgram adds to the budget of the creator's program.
+  rpc FundProgram(MsgFundProgram) returns (MsgFundProgramResponse);
+  // ReportWeights replaces the weights of a program.
+  rpc ReportWeights(MsgReportWeights) returns (MsgReportWeightsResponse);
+  // CancelProgram ends a program early and returns the rest of the budget.
+  rpc CancelProgram(MsgCancelProgram) returns (MsgCancelProgramResponse);
+}
+
+// MsgUpdateParams changes the parameters.
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "authority";
+  option (amino.name) = "itkamianets/x/rewards/MsgUpdateParams";
+
+  // authority is the module authority.
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // params replaces all parameters.
+  Params params = 2 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// MsgUpdateParamsResponse is the response to MsgUpdateParams.
+message MsgUpdateParamsResponse {}
+
+// MsgCreateProgram creates a reward program.
+message MsgCreateProgram {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "itkamianets/x/rewards/MsgCreateProgram";
+
+  // creator pays the budget and gets back what is left at the end.
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // name says what the program rewards, at most 128 bytes.
+  string name = 2;
+  // reporter may report weights. Empty means the creator.
+  string reporter = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // budget moves from the creator to the module account now.
+  repeated cosmos.base.v1beta1.Coin budget = 4 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+  // amount_per_payout is paid at each payout. Every denom must be in the budget.
+  repeated cosmos.base.v1beta1.Coin amount_per_payout = 5 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+  // start_time is the first payout; it must not be in the past.
+  google.protobuf.Timestamp start_time = 6 [
+    (gogoproto.stdtime) = true,
+    (gogoproto.nullable) = false
+  ];
+  // end_time must be after start_time.
+  google.protobuf.Timestamp end_time = 7 [
+    (gogoproto.stdtime) = true,
+    (gogoproto.nullable) = false
+  ];
+  // interval between payouts, at least one second.
+  google.protobuf.Duration interval = 8 [
+    (gogoproto.stdduration) = true,
+    (gogoproto.nullable) = false
+  ];
+}
+
+// MsgCreateProgramResponse is the response to MsgCreateProgram.
+message MsgCreateProgramResponse {
+  // id is the new program.
+  uint64 id = 1;
+}
+
+// MsgFundProgram adds to a program's budget.
+message MsgFundProgram {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "itkamianets/x/rewards/MsgFundProgram";
+
+  // creator is the program's creator.
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // program_id is the program.
+  uint64 program_id = 2;
+  // amount moves from the creator to the module account.
+  repeated cosmos.base.v1beta1.Coin amount = 3 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+}
+
+// MsgFundProgramResponse is the response to MsgFundProgram.
+message MsgFundProgramResponse {}
+
+// MsgReportWeights replaces the weights of a program.
+message MsgReportWeights {
+  option (cosmos.msg.v1.signer) = "reporter";
+  option (amino.name) = "itkamianets/x/rewards/MsgReportWeights";
+
+  // reporter is the program's reporter.
+  string reporter = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // program_id is the program.
+  uint64 program_id = 2;
+  // weights replace the current ones. An empty list pauses payouts.
+  repeated Weight weights = 3 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// MsgReportWeightsResponse is the response to MsgReportWeights.
+message MsgReportWeightsResponse {}
+
+// MsgCancelProgram ends a program early.
+message MsgCancelProgram {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "itkamianets/x/rewards/MsgCancelProgram";
+
+  // creator is the program's creator.
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // program_id is the program.
+  uint64 program_id = 2;
+}
+
+// MsgCancelProgramResponse is the response to MsgCancelProgram.
+message MsgCancelProgramResponse {
+  // refunded is what went back to the creator.
+  repeated cosmos.base.v1beta1.Coin refunded = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+}

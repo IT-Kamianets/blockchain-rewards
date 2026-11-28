@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package itkamianets.rewards.v1;
+
+import "amino/amino.proto";
+import "cosmos/base/v1beta1/coin.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/IT-Kamianets/blockchain-rewards/x/rewards/types";
+
+// Program is a reward program: a budget held by the module and paid out on
+// a schedule, in proportion to the reported weights.
+message Program {
+  // id is assigned when the program is created.
+  uint64 id = 1;
+  // creator funded the program and receives what is left when it ends.
+  string creator = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // reporter may report the weights. Empty means the creator.
+  string reporter = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // name says what the program rewards, for people.
+  string name = 4;
+  // remaining is the budget not paid out yet.
+  repeated cosmos.base.v1beta1.Coin remaining = 5 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+  // amount_per_payout is paid out at each payout, or what remains.
+  repeated cosmos.base.v1beta1.Coin amount_per_payout = 6 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+  // start_time is the first payout.
+  google.protobuf.Timestamp start_time = 7 [
+    (gogoproto.stdtime) = true,
+    (gogoproto.nullable) = false
+  ];
+  // end_time ends the program; the rest of the budget goes back to the creator.
+  google.protobuf.Timestamp end_time = 8 [
+    (gogoproto.stdtime) = true,
+    (gogoproto.nullable) = false
+  ];
+  // interval is the time between payouts.
+  google.protobuf.Duration interval = 9 [
+    (gogoproto.stdduration) = true,
+    (gogoproto.nullable) = false
+  ];
+  // next_payout is when the next payout is due.
+  google.protobuf.Timestamp next_payout = 10 [
+    (gogoproto.stdtime) = true,
+    (gogoproto.nullable) = false
+  ];
+  // payouts counts the payouts made.
+  uint64 payouts = 11;
+  // ended is true once the program has ended or was cancelled.
+  bool ended = 12;
+}
+
+// Weight is a recipient's share of a payout.
+message Weight {
+  // address receives the share.
+  string address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // weight is relative to the other recipients of the program.
+  uint64 weight = 2;
+}
+
+// ProgramWeights are the weights of one program, for genesis.
+message ProgramWeights {
+  // program_id is the program.
+  uint64 program_id = 1;
+  // weights are its recipients.
+  repeated Weight weights = 2 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// Params are the governance parameters of the rewards module.
+message Params {
+  option (amino.name) = "itkamianets/x/rewards/Params";
+  option (gogoproto.equal) = true;
+
+  // max_recipients limits the recipients of one program, which bounds the
+  // work of a payout in a block.
+  uint32 max_recipients = 1;
+}
+
+// GenesisState is the state of the rewards module in genesis.
+message GenesisState {
+  // params are the module parameters.
+  Params params = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+  // programs are all programs, ended ones included.
+  repeated Program programs = 2 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+  // weights are the reported weights.
+  repeated ProgramWeights weights = 3 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+  // next_program_id is the id the next program gets.
+  uint64 next_program_id = 4;
+}

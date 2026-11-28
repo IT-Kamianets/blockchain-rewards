@@ -1,0 +1,94 @@
+syntax = "proto3";
+
+package itkamianets.rewards.v1;
+
+import "amino/amino.proto";
+import "cosmos/base/query/v1beta1/pagination.proto";
+import "gogoproto/gogo.proto";
+import "google/api/annotations.proto";
+import "itkamianets/rewards/v1/rewards.proto";
+
+option go_package = "github.com/IT-Kamianets/blockchain-rewards/x/rewards/types";
+
+// Query is the query service of the rewards module.
+service Query {
+  // Params returns the parameters.
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
+    option (google.api.http).get = "/itkamianets/rewards/v1/params";
+  }
+  // Program returns one program.
+  rpc Program(QueryProgramRequest) returns (QueryProgramResponse) {
+    option (google.api.http).get = "/itkamianets/rewards/v1/programs/{id}";
+  }
+  // Programs returns every program.
+  rpc Programs(QueryProgramsRequest) returns (QueryProgramsResponse) {
+    option (google.api.http).get = "/itkamianets/rewards/v1/programs";
+  }
+  // Weights returns the weights of a program.
+  rpc Weights(QueryWeightsRequest) returns (QueryWeightsResponse) {
+    option (google.api.http).get = "/itkamianets/rewards/v1/programs/{program_id}/weights";
+  }
+}
+
+// QueryParamsRequest is the request of Query/Params.
+message QueryParamsRequest {}
+
+// QueryParamsResponse is the response of Query/Params.
+message QueryParamsResponse {
+  // params are the parameters.
+  Params params = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// QueryProgramRequest is the request of Query/Program.
+message QueryProgramRequest {
+  // id is the program.
+  uint64 id = 1;
+}
+
+// QueryProgramResponse is the response of Query/Program.
+message QueryProgramResponse {
+  // program is the program.
+  Program program = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// QueryProgramsRequest is the request of Query/Programs.
+message QueryProgramsRequest {
+  // pagination limits the result.
+  cosmos.base.query.v1beta1.PageRequest pagination = 1;
+}
+
+// QueryProgramsResponse is the response of Query/Programs.
+message QueryProgramsResponse {
+  // programs are the programs.
+  repeated Program programs = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+  // pagination continues the result.
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryWeightsRequest is the request of Query/Weights.
+message QueryWeightsRequest {
+  // program_id is the program.
+  uint64 program_id = 1;
+  // pagination limits the result.
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryWeightsResponse is the response of Query/Weights.
+message QueryWeightsResponse {
+  // weights are the recipients and their weights.
+  repeated Weight weights = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+  // pagination continues the result.
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
