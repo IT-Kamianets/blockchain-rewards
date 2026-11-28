@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install buf
+        run: |
+          curl -fsSL -o /usr/local/bin/buf https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Linux-x86_64
+          chmod +x /usr/local/bin/buf
+      - name: lint
+        run: cd proto && buf lint
+      - name: generated code is up to date
+        run: |
+          make proto-gen
+          git diff --exit-code -- x/ || { echo "run make proto-gen and commit the result"; exit 1; }
+      - name: breaking changes
+        if: github.event_name == 'pull_request'
+        run: cd proto && buf breaking --against "../.git#branch=origin/master,subdir=proto"
