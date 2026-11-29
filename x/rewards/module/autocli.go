@@ -26,10 +26,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					RpcMethod: "CreateProgram",
 					Use:       "create-program [name] [budget] [amount-per-payout] [start-time] [end-time] [interval]",
 					Short:     "Create a reward program and move its budget to the module",
-					Example:   `create-program "weekly activity" 1000000udemo 10000udemo 2027-01-01T00:00:00Z 2027-12-31T00:00:00Z 604800s --from alice`,
+					Long: "Create a reward program and move its budget to the module. It pays every interval, or, with " +
+						"--epoch-identifier and no interval, at the end of each epoch of the chain's x/epochs module.",
+					Example: `create-program "weekly activity" 1000000udemo 10000udemo 2027-01-01T00:00:00Z 2027-12-31T00:00:00Z 604800s --from alice
+create-program "weekly activity" 1000000udemo 10000udemo 2027-01-01T00:00:00Z 2027-12-31T00:00:00Z --epoch-identifier week --from alice`,
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{
 						{ProtoField: "name"}, {ProtoField: "budget"}, {ProtoField: "amount_per_payout"},
-						{ProtoField: "start_time"}, {ProtoField: "end_time"}, {ProtoField: "interval"},
+						{ProtoField: "start_time"}, {ProtoField: "end_time"}, {ProtoField: "interval", Optional: true},
 					},
 				},
 				{

@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"cosmossdk.io/collections"
@@ -11,6 +12,7 @@ import (
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/msgservice"
+	epochstypes "github.com/cosmos/cosmos-sdk/x/epochs/types"
 )
 
 const (
@@ -24,15 +26,18 @@ const (
 	DefaultMaxRecipients = 1000
 	// MaxNameLength limits program names.
 	MaxNameLength = 128
+	// MaxEpochIdentifierLength limits epoch identifiers of programs.
+	MaxEpochIdentifierLength = 64
 )
 
 // Prefixes of the module store.
 var (
-	ParamsKey   = collections.NewPrefix(0)
-	ProgramsKey = collections.NewPrefix(1)
-	WeightsKey  = collections.NewPrefix(2)
-	QueueKey    = collections.NewPrefix(3)
-	NextIDKey   = collections.NewPrefix(4)
+	ParamsKey        = collections.NewPrefix(0)
+	ProgramsKey      = collections.NewPrefix(1)
+	WeightsKey       = collections.NewPrefix(2)
+	QueueKey         = collections.NewPrefix(3)
+	NextIDKey        = collections.NewPrefix(4)
+	EpochProgramsKey = collections.NewPrefix(5)
 )
 
 // Event types, named with the framework conventions.
@@ -50,6 +55,9 @@ const (
 	AttributeKeyRecipients = "recipients"
 	AttributeKeyRefund     = "refund"
 	AttributeKeyReason     = "reason"
+	// AttributeKeyEpoch is the number of the epoch that ended, on payouts of
+	// epoch programs.
+	AttributeKeyEpoch = "epoch"
 )
 
 // Errors. Codes never change.
@@ -79,9 +87,32 @@ func (p Params) Validate() error {
 	return nil
 }
 
+// ValidateCadence checks how often a program pays: every interval of at least
+// one second, or, with an epoch identifier, at the end of each epoch with a
+// zero interval.
+func ValidateCadence(interval time.Duration, epochIdentifier string) error {
+	if epochIdentifier == "" {
+		if interval < time.Second {
+			return errorsmod.Wrap(ErrInvalidProgram, "interval must be at least one second")
+		}
+		return nil
+	}
+	if len(epochIdentifier) > MaxEpochIdentifierLength {
+		return errorsmod.Wrapf(ErrInvalidProgram, "epoch identifier is longer than %d bytes", MaxEpochIdentifierLength)
+	}
+	if strings.TrimSpace(epochIdentifier) != epochIdentifier {
+		return errorsmod.Wrapf(ErrInvalidProgram, "epoch identifier %q has surrounding spaces", epochIdentifier)
+	}
+	if interval != 0 {
+		return errorsmod.Wrap(ErrInvalidProgram, "an epoch program pays at each epoch end: interval must be zero")
+	}
+	return nil
+}
+
 // ValidateSchedule checks the budget, payout amount and times of a new
-// program. now is the block time.
-func ValidateSchedule(name string, budget, perPayout sdk.Coins, start, end time.Time, interval time.Duration, now time.Time) error {
+// program. now is the block time. An empty epochIdentifier is a time schedule
+// with interval; otherwise payouts follow that epoch and interval must be zero.
+func ValidateSchedule(name string, budget, perPayout sdk.Coins, start, end time.Time, interval time.Duration, epochIdentifier string, now time.Time) error {
 	if len(name) > MaxNameLength {
 		return errorsmod.Wrapf(ErrInvalidProgram, "name is longer than %d bytes", MaxNameLength)
 	}
@@ -96,8 +127,8 @@ func ValidateSchedule(name string, budget, perPayout sdk.Coins, start, end time.
 			return errorsmod.Wrapf(ErrInvalidAmount, "the budget has no %s to pay out", c.Denom)
 		}
 	}
-	if interval < time.Second {
-		return errorsmod.Wrap(ErrInvalidProgram, "interval must be at least one second")
+	if err := ValidateCadence(interval, epochIdentifier); err != nil {
+		return err
 	}
 	if start.Before(now) {
 		return errorsmod.Wrapf(ErrInvalidProgram, "start %s is before the block time %s", start.UTC(), now.UTC())
@@ -161,8 +192,14 @@ func (gs GenesisState) Validate() error {
 		if err := p.AmountPerPayout.Validate(); err != nil {
 			return fmt.Errorf("program %d: amount per payout: %w", p.Id, err)
 		}
-		if p.Interval < time.Second || !p.EndTime.After(p.StartTime) {
-			return fmt.Errorf("program %d: invalid schedule", p.Id)
+		if err := ValidateCadence(p.Interval, p.EpochIdentifier); err != nil {
+			return fmt.Errorf("program %d: %w", p.Id, err)
+		}
+		if !p.EndTime.After(p.StartTime) {
+			return fmt.Errorf("program %d: invalid schedule: end must be after start", p.Id)
+		}
+		if p.EpochIdentifier != "" && !p.Ended && !p.NextPayout.Equal(p.EndTime) {
+			return fmt.Errorf("program %d: next_payout of an epoch program must be its end_time", p.Id)
 		}
 	}
 	for _, pw := range gs.Weights {
@@ -197,6 +234,13 @@ type BankKeeper interface {
 	SendCoinsFromModuleToAccount(ctx context.Context, senderModule string, recipientAddr sdk.AccAddress, amt sdk.Coins) error
 	BlockedAddr(addr sdk.AccAddress) bool
 	SpendableCoins(ctx context.Context, addr sdk.AccAddress) sdk.Coins
+}
+
+// EpochsKeeper is the part of the x/epochs keeper the module uses to check
+// that the epoch of a new program exists. Chains without x/epochs leave it
+// out; programs on epochs are refused there.
+type EpochsKeeper interface {
+	GetEpochInfo(ctx sdk.Context, identifier string) (epochstypes.EpochInfo, error)
 }
 
 // AuthKeeper is the part of the account keeper the simulation uses.

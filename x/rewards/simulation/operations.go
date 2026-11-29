@@ -27,9 +27,32 @@ func deliver(r *rand.Rand, app *baseapp.BaseApp, ctx sdk.Context, txGen client.T
 	})
 }
 
+// DefaultEpochIdentifiers are the epochs of the default x/epochs genesis; on
+// chains with x/epochs the simulation creates programs on those that exist.
+var DefaultEpochIdentifiers = []string{"minute", "hour", "day", "week"}
+
+// randomEpoch returns an existing default epoch half of the time on chains
+// with x/epochs, and "" (a time schedule) otherwise.
+func randomEpoch(r *rand.Rand, ctx sdk.Context, k keeper.Keeper) string {
+	if !k.HasEpochs() || r.Intn(2) == 0 {
+		return ""
+	}
+	var ids []string
+	for _, id := range DefaultEpochIdentifiers {
+		if k.EpochExists(ctx, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[r.Intn(len(ids))]
+}
+
 // SimulateMsgCreateProgram creates a program with part of an account's
-// spendable balance of its largest denom.
-func SimulateMsgCreateProgram(ak types.AuthKeeper, bk types.BankKeeper, _ keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
+// spendable balance of its largest denom, on a time schedule or, on chains
+// with x/epochs, sometimes on an epoch.
+func SimulateMsgCreateProgram(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
 	return func(r *rand.Rand, app *baseapp.BaseApp, ctx sdk.Context, accs []simtypes.Account, _ string,
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		typeURL := sdk.MsgTypeURL(&types.MsgCreateProgram{})
@@ -52,6 +75,11 @@ func SimulateMsgCreateProgram(ak types.AuthKeeper, bk types.BankKeeper, _ keeper
 			StartTime:       start,
 			EndTime:         start.Add(time.Duration(60+r.Intn(600)) * time.Second),
 			Interval:        time.Duration(5+r.Intn(30)) * time.Second,
+		}
+		if epoch := randomEpoch(r, ctx, k); epoch != "" {
+			msg.EpochIdentifier = epoch
+			msg.Interval = 0
+			msg.EndTime = start.Add(time.Duration(1+r.Intn(30)) * 24 * time.Hour)
 		}
 		return deliver(r, app, ctx, txGen, ak, bk, acc, msg, msg.Budget)
 	}

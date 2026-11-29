@@ -43,8 +43,18 @@ func (k msgServer) CreateProgram(ctx context.Context, msg *types.MsgCreateProgra
 			return nil, errorsmod.Wrapf(types.ErrInvalidAddress, "reporter: %v", err)
 		}
 	}
-	if err := types.ValidateSchedule(msg.Name, msg.Budget, msg.AmountPerPayout, msg.StartTime, msg.EndTime, msg.Interval, now(ctx)); err != nil {
+	if err := types.ValidateSchedule(msg.Name, msg.Budget, msg.AmountPerPayout, msg.StartTime, msg.EndTime, msg.Interval, msg.EpochIdentifier, now(ctx)); err != nil {
 		return nil, err
+	}
+	nextPayout := msg.StartTime
+	if msg.EpochIdentifier != "" {
+		if !k.HasEpochs() {
+			return nil, errorsmod.Wrap(types.ErrInvalidProgram, "this chain does not use x/epochs: use an interval")
+		}
+		if !k.EpochExists(ctx, msg.EpochIdentifier) {
+			return nil, errorsmod.Wrapf(types.ErrInvalidProgram, "the chain has no epoch %q", msg.EpochIdentifier)
+		}
+		nextPayout = msg.EndTime // queued only to end at end_time; payouts follow the epoch
 	}
 	if err := k.bank.SendCoinsFromAccountToModule(ctx, creator, types.ModuleName, msg.Budget); err != nil {
 		return nil, errorsmod.Wrap(err, "cannot move the budget to the rewards module")
@@ -63,7 +73,8 @@ func (k msgServer) CreateProgram(ctx context.Context, msg *types.MsgCreateProgra
 		StartTime:       msg.StartTime,
 		EndTime:         msg.EndTime,
 		Interval:        msg.Interval,
-		NextPayout:      msg.StartTime,
+		NextPayout:      nextPayout,
+		EpochIdentifier: msg.EpochIdentifier,
 	}
 	if err := k.Programs.Set(ctx, id, p); err != nil {
 		return nil, err

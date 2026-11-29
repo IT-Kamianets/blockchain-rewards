@@ -44,12 +44,13 @@ message Program {
     (gogoproto.stdtime) = true,
     (gogoproto.nullable) = false
   ];
-  // interval is the time between payouts.
+  // interval is the time between payouts. Zero for an epoch program.
   google.protobuf.Duration interval = 9 [
     (gogoproto.stdduration) = true,
     (gogoproto.nullable) = false
   ];
-  // next_payout is when the next payout is due.
+  // next_payout is when the next payout is due. An epoch program pays when
+  // its epoch ends, so its next_payout is the end_time, when it ends.
   google.protobuf.Timestamp next_payout = 10 [
     (gogoproto.stdtime) = true,
     (gogoproto.nullable) = false
@@ -58,6 +59,11 @@ message Program {
   uint64 payouts = 11;
   // ended is true once the program has ended or was cancelled.
   bool ended = 12;
+  // epoch_identifier, when set, makes the program pay once at the end of each
+  // x/epochs epoch with this identifier (for example "day" or "week") from
+  // start_time until end_time, instead of every interval. Empty means the
+  // time schedule.
+  string epoch_identifier = 13;
 }
 
 // Weight is a recipient's share of a payout.

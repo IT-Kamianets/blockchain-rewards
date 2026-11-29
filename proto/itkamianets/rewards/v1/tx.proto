@@ -79,11 +79,16 @@ message MsgCreateProgram {
     (gogoproto.stdtime) = true,
     (gogoproto.nullable) = false
   ];
-  // interval between payouts, at least one second.
+  // interval between payouts, at least one second. Zero (or not given) when
+  // epoch_identifier is set.
   google.protobuf.Duration interval = 8 [
     (gogoproto.stdduration) = true,
     (gogoproto.nullable) = false
   ];
+  // epoch_identifier pays at the end of each epoch of the chain's x/epochs
+  // module with this identifier (for example "day" or "week") instead of
+  // every interval. The epoch must exist on the chain.
+  string epoch_identifier = 9;
 }
 
 // MsgCreateProgramResponse is the response to MsgCreateProgram.

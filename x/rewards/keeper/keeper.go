@@ -26,6 +26,7 @@ type Keeper struct {
 	addressCodec address.Codec
 	authority    []byte
 	bank         types.BankKeeper
+	epochs       types.EpochsKeeper // nil on chains without x/epochs
 
 	Schema   collections.Schema
 	Params   collections.Item[types.Params]
@@ -33,12 +34,26 @@ type Keeper struct {
 	Programs collections.Map[uint64, types.Program]
 	// Weights of each program: (program, recipient) -> weight.
 	Weights collections.Map[collections.Pair[uint64, string], uint64]
-	// Queue of due payouts: (next payout unix nanoseconds, program).
+	// Queue of due payouts: (next payout unix nanoseconds, program). Epoch
+	// programs are queued at their end time, where they end.
 	Queue collections.KeySet[collections.Pair[int64, uint64]]
+	// EpochPrograms are the active programs that pay on epochs:
+	// (epoch identifier, program).
+	EpochPrograms collections.KeySet[collections.Pair[string, uint64]]
+}
+
+// Option configures a keeper.
+type Option func(*Keeper)
+
+// WithEpochsKeeper lets programs pay on the epochs of the chain's x/epochs
+// module. The chain must also register the keeper's EpochHooks with x/epochs
+// (depinject does both).
+func WithEpochsKeeper(ek types.EpochsKeeper) Option {
+	return func(k *Keeper) { k.epochs = ek }
 }
 
 // NewKeeper creates the keeper. It panics on an invalid authority.
-func NewKeeper(storeService corestore.KVStoreService, cdc codec.BinaryCodec, addressCodec address.Codec, authority []byte, bank types.BankKeeper) Keeper {
+func NewKeeper(storeService corestore.KVStoreService, cdc codec.BinaryCodec, addressCodec address.Codec, authority []byte, bank types.BankKeeper, opts ...Option) Keeper {
 	if _, err := addressCodec.BytesToString(authority); err != nil {
 		panic(fmt.Sprintf("rewards: invalid authority %x: %s", authority, err))
 	}
@@ -54,6 +69,11 @@ func NewKeeper(storeService corestore.KVStoreService, cdc codec.BinaryCodec, add
 		Weights: collections.NewMap(sb, types.WeightsKey, "weights",
 			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint64Value),
 		Queue: collections.NewKeySet(sb, types.QueueKey, "queue", collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
+		EpochPrograms: collections.NewKeySet(sb, types.EpochProgramsKey, "epoch_programs",
+			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+	}
+	for _, opt := range opts {
+		opt(&k)
 	}
 	schema, err := sb.Build()
 	if err != nil {
@@ -149,12 +169,38 @@ func (k Keeper) ProgramWeights(ctx context.Context, programID uint64) ([]types.W
 	return out, err
 }
 
+// enqueue puts an active program in the payout queue and, for an epoch
+// program, in the index of its epoch.
 func (k Keeper) enqueue(ctx context.Context, p types.Program) error {
+	if p.EpochIdentifier != "" {
+		if err := k.EpochPrograms.Set(ctx, collections.Join(p.EpochIdentifier, p.Id)); err != nil {
+			return err
+		}
+	}
 	return k.Queue.Set(ctx, collections.Join(p.NextPayout.UnixNano(), p.Id))
 }
 
 func (k Keeper) dequeue(ctx context.Context, p types.Program) error {
+	if p.EpochIdentifier != "" {
+		if err := k.EpochPrograms.Remove(ctx, collections.Join(p.EpochIdentifier, p.Id)); err != nil {
+			return err
+		}
+	}
 	return k.Queue.Remove(ctx, collections.Join(p.NextPayout.UnixNano(), p.Id))
+}
+
+// HasEpochs reports whether programs may pay on epochs: the keeper was given
+// the x/epochs keeper.
+func (k Keeper) HasEpochs() bool { return k.epochs != nil }
+
+// EpochExists reports whether the chain's x/epochs module has an epoch with
+// this identifier. It is false on chains without x/epochs.
+func (k Keeper) EpochExists(ctx context.Context, identifier string) bool {
+	if k.epochs == nil {
+		return false
+	}
+	_, err := k.epochs.GetEpochInfo(sdk.UnwrapSDKContext(ctx), identifier)
+	return err == nil
 }
 
 // EndBlocker pays every program whose payout is due and ends programs that
@@ -186,7 +232,8 @@ func (k Keeper) process(ctx context.Context, id uint64, t time.Time) error {
 	if err := k.dequeue(ctx, p); err != nil {
 		return err
 	}
-	if !t.Before(p.EndTime) {
+	// Epoch programs are queued only at their end time: they pay in AfterEpochEnd.
+	if !t.Before(p.EndTime) || p.EpochIdentifier != "" {
 		return k.end(ctx, &p, "end_time")
 	}
 	if err := k.payout(ctx, &p); err != nil {
@@ -209,8 +256,9 @@ func (k Keeper) process(ctx context.Context, id uint64, t time.Time) error {
 }
 
 // payout splits min(amount_per_payout, remaining) by weight. Shares are
-// rounded down; the rest stays in the budget.
-func (k Keeper) payout(ctx context.Context, p *types.Program) error {
+// rounded down; the rest stays in the budget. extra attributes go on the
+// payout event.
+func (k Keeper) payout(ctx context.Context, p *types.Program, extra ...sdk.Attribute) error {
 	weights, err := k.ProgramWeights(ctx, p.Id)
 	if err != nil {
 		return err
@@ -251,11 +299,12 @@ func (k Keeper) payout(ctx context.Context, p *types.Program) error {
 	}
 	p.Remaining = p.Remaining.Sub(paid...)
 	p.Payouts++
-	sdk.UnwrapSDKContext(ctx).EventManager().EmitEvent(sdk.NewEvent(types.EventTypePayout,
+	attrs := append([]sdk.Attribute{
 		sdk.NewAttribute(types.AttributeKeyProgram, strconv.FormatUint(p.Id, 10)),
 		sdk.NewAttribute(conventions.AttributeKeyAmount, paid.String()),
 		sdk.NewAttribute(types.AttributeKeyRecipients, strconv.Itoa(recipients)),
-	))
+	}, extra...)
+	sdk.UnwrapSDKContext(ctx).EventManager().EmitEvent(sdk.NewEvent(types.EventTypePayout, attrs...))
 	return nil
 }
 
